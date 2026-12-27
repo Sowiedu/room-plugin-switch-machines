@@ -1,0 +1,64 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Switch machines rename test</title>
+<nav aria-label="Sidebar navigation"></nav>
+<output>Running</output>
+<script type="module">
+  // Serve the repo root after running room-cli plugin build. No Cloudroom account needed.
+  const result = document.querySelector("output");
+  const events = new Map();
+  const hosts = [{ id: "primary", name: "Laptop" }, { id: "linked", name: "Desktop" }];
+  const list = [
+    { handle: "a", name: "Laptop", self: true, online: true },
+    { handle: "b", name: "Desktop", self: false, online: true },
+  ];
+  const info = { computers: { list, viewing: null } };
+  let notify, opened, dispose;
+  window.roomDesktop = {
+    getInfo: async () => info,
+    onChange(fn) { notify = fn; return () => { notify = null; }; },
+    openComputer: async handle => { opened = handle; },
+  };
+  window.fetch = async () => Response.json({ result: { macs: [{ handle: "b", hostId: "linked" }] } });
+  const sdk = {
+    system: { config: async () => ({ primaryHostId: "primary" }) },
+    hosts: { list: async () => structuredClone(hosts) },
+    subscribe({ event, callback }) {
+      events.set(event, callback);
+      return () => events.delete(event);
+    },
+  };
+  window.__roomPluginRuntime = {
+    react: { useEffect(fn) { dispose = fn(); } },
+    jsxRuntime: {},
+    pluginSdkApp: { definePluginApp: setup => setup, useSdk: () => sdk },
+  };
+  function assert(ok, message) {
+    if (!ok) throw new Error(message);
+  }
+  const frame = () => new Promise(requestAnimationFrame);
+  try {
+    const plugin = await import("../dist/app.js");
+    plugin.default({
+      slots: { experimental_appOverlay: slot => slot.component() },
+      contentScripts: { register: script => { dispose = script.mount({ signal: new AbortController().signal }); } },
+    });
+    await frame();
+    for (const [host, handle, name] of [[hosts[0], "a", "Work Mac"], [hosts[1], "b", "Office PC"]]) {
+      host.name = name;
+      events.get("host:changed")?.({ entity: "host", id: host.id, changes: ["host-connected"] });
+      await frame();
+      notify(info); // Desktop still has the old names.
+      const button = document.querySelector('button[value="' + handle + '"]');
+      assert(button?.textContent === name && button.title.includes(name), "Stale name for " + handle);
+    }
+    document.querySelector('button[value="b"]').click();
+    assert(opened === "b", "Wrong destination after rename");
+    dispose();
+    assert(!events.size && !notify && !document.querySelector("section"), "Leaked subscription or section");
+    result.value = "PASS";
+  } catch (error) {
+    result.value = "FAIL " + error.message;
+    throw error;
+  }
+</script>

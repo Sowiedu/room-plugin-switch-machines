@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import { definePluginApp, experimental_useSidebarThreads, type PluginSidebarThread, useRoomNavigate } from "@cloudroom-dev/plugin-sdk/app";
+import { definePluginApp, experimental_useSidebarThreads, type PluginSidebarThread, useRoomNavigate, useSdk } from "@cloudroom-dev/plugin-sdk/app";
 import "./app.css";
 
 // Cloudroom 224 exposes these on desktop windows only.
-type Computer = { name: string; handle: string; online: boolean; self: boolean };
+type Computer = { name: string; handle: string; online: boolean; self: boolean; hostId?: string | null };
 type Info = { computers?: { list: Computer[]; viewing: string | null } };
 interface Desktop {
   getInfo(): Promise<Info>;
@@ -56,13 +56,21 @@ export default definePluginApp(app => {
       },
     });
   }
-  app.contentScripts.register({
+  app.slots.experimental_appOverlay({
     id: "machine-switcher",
-    mount({ signal }) {
-      if (phone) return mount(signal);
-      const desktop = (window as Window & { roomDesktop?: Desktop }).roomDesktop;
-      if (!desktop?.openComputer || !desktop.getInfo || !desktop.onChange) return;
-      return mount(signal, desktop);
+    component: function MachineSwitcher() {
+      const sdk = useSdk();
+      useEffect(() => {
+        const desktop = (window as Window & { roomDesktop?: Desktop }).roomDesktop;
+        if (!phone && (!desktop?.openComputer || !desktop.getInfo || !desktop.onChange)) return;
+        const controller = new AbortController();
+        const dispose = mount(controller.signal, sdk, phone ? undefined : desktop);
+        return () => {
+          controller.abort();
+          dispose();
+        };
+      }, [sdk]);
+      return null;
     },
   });
 });
@@ -82,7 +90,7 @@ async function connect(path: string, body: unknown, signal: AbortSignal) {
   return response;
 }
 
-function mount(signal: AbortSignal, desktop?: Desktop) {
+function mount(signal: AbortSignal, sdk: ReturnType<typeof useSdk>, desktop?: Desktop) {
   const section = document.createElement("section");
   section.className = "cr-switch-machines";
   section.setAttribute("aria-label", "Switch machines");
@@ -93,14 +101,47 @@ function mount(signal: AbortSignal, desktop?: Desktop) {
   status.setAttribute("role", "status");
   section.append(heading, buttons, status);
 
+  // Settings renames a host. Desktop and Connect still report its computer name.
+  let latest: Info = {};
+  let primaryHostId: string | null = null;
+  let hostNames = new Map<string, string>();
+  let linkedHosts = new Map<string, string>();
+  let revision = 0;
+  async function refreshNames() {
+    const request = ++revision;
+    try {
+      const [primary, hosts] = await Promise.all([
+        primaryHostId ?? sdk.system.config({ signal }).then(config => config.primaryHostId),
+        sdk.hosts.list({ signal }),
+      ]);
+      if (signal.aborted || request !== revision) return;
+      primaryHostId = primary;
+      hostNames = new Map(hosts.map(host => [host.id, host.name]));
+      render();
+      const known = new Set([primary, ...linkedHosts.values()]);
+      if (desktop && hosts.some(host => !known.has(host.id))) {
+        // Desktop omits host IDs. Connect supplies the link for enrolled computers.
+        const computers = await listComputers();
+        if (signal.aborted || request !== revision) return;
+        linkedHosts = new Map(computers.flatMap(c => c.hostId ? [[c.handle, c.hostId]] : []));
+        render();
+      }
+    } catch {
+      // Keep the last names if the server is unreachable.
+    }
+  }
+
+  async function listComputers(): Promise<Computer[]> {
+    const response = await connect("/api/v1/plugins/connect/rpc/macs", null, signal);
+    return (await response.json()).result.macs;
+  }
+
   // Refresh when the phone drawer opens or the app returns to the foreground.
   let currentNav: Element | null = null;
   async function refresh() {
     if (desktop || !currentNav || document.hidden) return;
     try {
-      const response = await connect("/api/v1/plugins/connect/rpc/macs", null, signal);
-      const { result } = await response.json();
-      update({ computers: { list: result.macs, viewing: null } });
+      update({ computers: { list: await listComputers(), viewing: null } });
     } catch {
       // Keep the last known list if the phone temporarily loses its connection.
     }
@@ -161,10 +202,20 @@ function mount(signal: AbortSignal, desktop?: Desktop) {
   }
 
   let lastList = "";
-  function update({ computers }: Info) {
+  function update(info: Info) {
+    latest = info;
+    render();
+  }
+  function render() {
     if (signal.aborted) return;
-    const { list = [], viewing = null } = computers ?? {};
-    currentMachine = list.find(c => c.self)?.handle;
+    const { list: computers = [], viewing = null } = latest.computers ?? {};
+    currentMachine = computers.find(c => c.self)?.handle;
+    const current = viewing ?? currentMachine;
+    const list = computers.map(computer => {
+      const hostId = computer.handle === current ? primaryHostId : computer.hostId ?? linkedHosts.get(computer.handle);
+      const name = hostId && hostNames.get(hostId);
+      return name ? { ...computer, name } : computer;
+    });
     const key = JSON.stringify([viewing, list]);
     if (key === lastList) return;
     lastList = key;
@@ -175,7 +226,7 @@ function mount(signal: AbortSignal, desktop?: Desktop) {
     buttons.replaceChildren();
     for (const computer of list) {
       const { name, handle, self, online } = computer;
-      const active = viewing === null ? self : handle === viewing;
+      const active = handle === current;
       const offline = !active && !self && !online;
       if (offline && names.has(name)) continue;
       names.add(name);
@@ -201,6 +252,18 @@ function mount(signal: AbortSignal, desktop?: Desktop) {
     place();
   }
 
+  const stopNames = sdk.subscribe({
+    event: "host:changed",
+    callback: ({ changes }) => {
+      // Cloudroom 224 also sends host-connected after a successful rename.
+      if (changes.includes("host-connected") || changes.includes("host-disconnected")) void refreshNames();
+    },
+  });
+  const stopConnection = sdk.subscribe({
+    event: "realtime:connection",
+    callback: ({ reconnected }) => { if (reconnected) void refreshNames(); },
+  });
+  void refreshNames();
   const unsubscribe = desktop?.onChange(update);
   if (desktop) {
     void desktop.getInfo().then(update).catch(() => {
@@ -213,6 +276,8 @@ function mount(signal: AbortSignal, desktop?: Desktop) {
     place();
   }
   return () => {
+    stopNames();
+    stopConnection();
     unsubscribe?.();
     observer.disconnect();
     section.remove();
