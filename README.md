@@ -20,7 +20,7 @@ Approve the installation in Cloudroom. Plugins run with full access to the local
 
 Open the sidebar and select a computer above **New thread**. A check mark shows the current computer. Offline computers are disabled. If Cloudroom lists only the current computer, the switcher stays hidden.
 
-When you rename the current computer or a linked machine in **Settings → Machines**, the sidebar updates immediately. Computers without a matching machine in Settings keep their Cloudroom name.
+When you rename the current computer or a linked machine in **Settings → Machines**, the sidebar updates immediately. Each computer keeps its own names, so the labels can change when you switch. Computers without a matching machine in Settings keep their Cloudroom name.
 
 On a phone, open [Cloudroom](https://app.cloudroom.run) and tap a computer in the sidebar. No separate phone install is needed. Reopen the sidebar to check which computers are online.
 

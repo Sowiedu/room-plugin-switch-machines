@@ -211,7 +211,13 @@ function mount(signal: AbortSignal, sdk: ReturnType<typeof useSdk>, desktop?: De
     const { list: computers = [], viewing = null } = latest.computers ?? {};
     currentMachine = computers.find(c => c.self)?.handle;
     const current = viewing ?? currentMachine;
-    const list = computers.map(computer => {
+    // Match stale registrations by their original Cloudroom names, before applying aliases.
+    const names = new Set(computers.filter(c => c.self || c.online).map(c => c.name));
+    const list = computers.filter(({ handle, self, online, name }) => {
+      if (handle !== current && !self && !online && names.has(name)) return false;
+      names.add(name);
+      return true;
+    }).map(computer => {
       const hostId = computer.handle === current ? primaryHostId : computer.hostId ?? linkedHosts.get(computer.handle);
       const name = hostId && hostNames.get(hostId);
       return name ? { ...computer, name } : computer;
@@ -220,16 +226,12 @@ function mount(signal: AbortSignal, sdk: ReturnType<typeof useSdk>, desktop?: De
     if (key === lastList) return;
     lastList = key;
 
-    // Match Cloudroom's handling of stale registrations with the same name.
-    const names = new Set(list.filter(c => c.self || c.online).map(c => c.name));
     const focused = buttons.querySelector<HTMLButtonElement>(":focus")?.value;
     buttons.replaceChildren();
     for (const computer of list) {
       const { name, handle, self, online } = computer;
       const active = handle === current;
       const offline = !active && !self && !online;
-      if (offline && names.has(name)) continue;
-      names.add(name);
       const button = document.createElement("button");
       button.type = "button";
       button.value = handle;

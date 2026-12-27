@@ -10,6 +10,7 @@
   const hosts = [{ id: "primary", name: "Laptop" }, { id: "linked", name: "Desktop" }];
   const list = [
     { handle: "a", name: "Laptop", self: true, online: true },
+    { handle: "old", name: "Laptop", self: false, online: false },
     { handle: "b", name: "Desktop", self: false, online: true },
   ];
   const info = { computers: { list, viewing: null } };
@@ -52,6 +53,7 @@
       const button = document.querySelector('button[value="' + handle + '"]');
       assert(button?.textContent === name && button.title.includes(name), "Stale name for " + handle);
     }
+    assert(!document.querySelector('button[value="old"]'), "Rename exposed a stale offline registration");
     document.querySelector('button[value="b"]').click();
     assert(opened === "b", "Wrong destination after rename");
     dispose();
