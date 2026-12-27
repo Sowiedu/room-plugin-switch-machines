@@ -1,0 +1,75 @@
+.cr-switch-machines {
+  padding: 8px 12px 10px;
+  margin: 0 4px;
+  border-bottom: 1px solid var(--border);
+  -webkit-app-region: no-drag;
+}
+.cr-switch-machines h2 {
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+  margin: 0 0 6px;
+}
+.cr-switch-machines > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(112px, 100%), 1fr));
+  gap: 5px;
+  max-height: 144px;
+  overflow-y: auto;
+}
+.cr-switch-machines button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 7px;
+  min-height: 32px;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 500;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  color: var(--foreground);
+  cursor: pointer;
+}
+.cr-switch-machines button span, .cr-switch-machines p {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.cr-switch-machines button:enabled {
+  border-color: color-mix(in srgb, var(--primary) 14%, transparent);
+}
+.cr-switch-machines button[aria-current] {
+  background: color-mix(in srgb, var(--foreground) 5%, transparent);
+  border-color: color-mix(in srgb, var(--primary) 26%, transparent);
+}
+.cr-switch-machines button[aria-current]::before {
+  content: "";
+  color: color-mix(in srgb, var(--primary-text) 72%, var(--foreground));
+  width: 9px;
+  height: 5px;
+  flex: none;
+  border: solid currentColor;
+  border-width: 0 0 1.5px 1.5px;
+  transform: translateY(-1px) rotate(-45deg);
+}
+.cr-switch-machines button:disabled { cursor: default; }
+.cr-switch-machines button:disabled:not([aria-current]) { color: var(--muted-foreground); }
+.cr-switch-machines button:enabled:hover {
+  background: color-mix(in srgb, var(--primary) 5%, transparent);
+  border-color: var(--surface-selected-border);
+}
+.cr-switch-machines button:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+.cr-switch-machines p:not(:empty) { margin-top: 6px; font-size: 12px; }
+
+@media (pointer: coarse), (max-width: 767px) {
+  .cr-switch-machines > div { display: flex; flex-wrap: wrap; }
+  .cr-switch-machines button {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 44px;
+    touch-action: manipulation;
+  }
+}
