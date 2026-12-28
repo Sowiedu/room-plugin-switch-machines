@@ -6,6 +6,10 @@ Open another Cloudroom computer in one click from the sidebar. On your phone, sw
 
 ## Install
 
+Inline rename and sync are available in the local 0.3.4 build. The published 0.3.3 release below supports switching only. To use the local build, run `room-cli plugin build` and `room-cli plugin install .` from this checkout on each computer. Keep each installation folder in place.
+
+### Published release
+
 Use Cloudroom 224 or later with Git and npm available. Sign in to the same Cloudroom account on each computer. Check that the computers appear in **Settings → Machines**.
 
 Run this command on **each computer** you want to switch between.
@@ -20,11 +24,21 @@ Approve the installation in Cloudroom. Plugins run with full access to the local
 
 Open the sidebar and select a computer above **New thread**. A check mark shows the current computer. Offline computers are disabled. If Cloudroom lists only the current computer, the switcher stays hidden.
 
-When you rename the current computer or a linked machine in **Settings → Machines**, the sidebar updates immediately. Each computer keeps its own names, so the labels can change when you switch. Computers without a matching machine in Settings keep their Cloudroom name.
+Right-click any computer, including the current one or an offline one, and type directly in its button. Press **Enter** or click away to save. Press **Escape** to cancel. Clear the field and press **Enter** to restore the default. With the keyboard, focus a button and press **F2**.
+
+This changes only the switcher label. By default the switcher uses the name in **Settings → Machines** when available, then the computer name from Cloudroom.
 
 On a phone, open [Cloudroom](https://app.cloudroom.run) and tap a computer in the sidebar. No separate phone install is needed. Reopen the sidebar to check which computers are online.
 
 The mobile site remembers the last thread you left on each computer in that tab. If the thread is unavailable, it opens the most recently read visible thread. If you haven't read any, it chooses the most recently updated one. If the computer has no open threads, you land on **New thread**.
+
+## Sync labels between two computers
+
+Install this version on both computers. Changes stay local until you set up sync. On one computer, set **Plugins → Switch machines → SSH host for name sync** to an existing SSH host alias for the other computer. Leave the setting empty on the other computer. Use a trusted account with noninteractive SSH access.
+
+The receiving computer needs Node.js on its SSH path and the plugin source in `~/.local/share/cloudroom-plugins/room-plugin-switch-machines`. The helper runs from that folder. Both sides save labels under `~/.local/share/cloudroom-plugins/switch-machines-data`.
+
+The plugin sends computer handles, labels, and edit times over SSH. It retries when the connection drops. Offline edits sync when the computers reconnect. If both edit the same label, the later timestamp wins. Clear the SSH host setting to stop syncing. Labels stay on disk.
 
 ## Compatibility and privacy
 

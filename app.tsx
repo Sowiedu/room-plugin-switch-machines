@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
-import { definePluginApp, experimental_useSidebarThreads, type PluginSidebarThread, useRoomNavigate, useSdk } from "@cloudroom-dev/plugin-sdk/app";
+import { useEffect, useRef, useState } from "react";
+import { definePluginApp, experimental_useSidebarThreads, type PluginSidebarThread, useRoomNavigate, useSdk, useRpc, useRealtime } from "@cloudroom-dev/plugin-sdk/app";
+import type { contract } from "./server";
 import "./app.css";
 
 // Cloudroom 224 exposes these on desktop windows only.
@@ -60,16 +61,21 @@ export default definePluginApp(app => {
     id: "machine-switcher",
     component: function MachineSwitcher() {
       const sdk = useSdk();
+      const rpc = useRpc<typeof contract>();
+      const refresh = useRef<(() => void) | null>(null);
+      useRealtime("names", () => refresh.current?.());
       useEffect(() => {
         const desktop = (window as Window & { roomDesktop?: Desktop }).roomDesktop;
         if (!phone && (!desktop?.openComputer || !desktop.getInfo || !desktop.onChange)) return;
         const controller = new AbortController();
-        const dispose = mount(controller.signal, sdk, phone ? undefined : desktop);
+        const view = mount(controller.signal, sdk, rpc, phone ? undefined : desktop);
+        refresh.current = view.refreshLabels;
         return () => {
           controller.abort();
-          dispose();
+          refresh.current = null;
+          view.dispose();
         };
-      }, [sdk]);
+      }, [sdk, rpc]);
       return null;
     },
   });
@@ -90,7 +96,7 @@ async function connect(path: string, body: unknown, signal: AbortSignal) {
   return response;
 }
 
-function mount(signal: AbortSignal, sdk: ReturnType<typeof useSdk>, desktop?: Desktop) {
+function mount(signal: AbortSignal, sdk: ReturnType<typeof useSdk>, rpc: ReturnType<typeof useRpc<typeof contract>>, desktop?: Desktop) {
   const section = document.createElement("section");
   section.className = "cr-switch-machines";
   section.setAttribute("aria-label", "Switch machines");
@@ -100,6 +106,72 @@ function mount(signal: AbortSignal, sdk: ReturnType<typeof useSdk>, desktop?: De
   const status = document.createElement("p");
   status.setAttribute("role", "status");
   section.append(heading, buttons, status);
+
+  let aliases = new Map<string, string>();
+  let labelsRevision = 0;
+  function applyLabels(rows: { handle: string; name: string }[]) {
+    aliases = new Map(rows.map(row => [row.handle, row.name]));
+    render();
+  }
+  async function refreshLabels() {
+    const request = ++labelsRevision;
+    try {
+      const rows = await rpc.call("labels", null);
+      if (request === labelsRevision && !signal.aborted) applyLabels(rows);
+    } catch {
+      // Keep the existing labels until the next reconnect.
+    }
+  }
+
+  let editor: HTMLInputElement | undefined;
+  function editLabel(button: HTMLButtonElement, { handle, name }: Computer) {
+    if (section.ariaBusy === "true" || editor) return;
+    const input = document.createElement("input");
+    input.setAttribute("aria-label", "Rename " + name);
+    input.maxLength = 64;
+    input.value = name;
+    editor = input;
+    status.textContent = "";
+    button.after(input);
+    input.focus();
+    input.select();
+
+    function close() {
+      input.onblur = null;
+      const focused = document.activeElement === input;
+      input.remove();
+      editor = undefined;
+      status.textContent = "";
+      if (focused) button.focus({ preventScroll: true });
+      render();
+    }
+    async function save() {
+      if (signal.aborted || input.readOnly) return;
+      const value = input.value.trim();
+      if (value === name || (!value && !aliases.get(handle))) return close();
+      input.readOnly = true;
+      try {
+        const rows = await rpc.call("rename", { handle, name: value });
+        if (signal.aborted) return;
+        ++labelsRevision;
+        applyLabels(rows);
+        close();
+      } catch {
+        status.textContent = "Couldn’t save. Press Enter to retry.";
+        input.readOnly = false;
+        input.focus();
+      }
+    }
+    input.onblur = save;
+    input.onkeydown = event => {
+      event.stopPropagation();
+      if (event.isComposing || (event.key !== "Escape" && event.key !== "Enter")) return;
+      event.preventDefault();
+      if (input.readOnly) return;
+      if (event.key === "Escape") close();
+      else void save();
+    };
+  }
 
   // Settings renames a host. Desktop and Connect still report its computer name.
   let latest: Info = {};
@@ -207,7 +279,7 @@ function mount(signal: AbortSignal, sdk: ReturnType<typeof useSdk>, desktop?: De
     render();
   }
   function render() {
-    if (signal.aborted) return;
+    if (signal.aborted || editor) return;
     const { list: computers = [], viewing = null } = latest.computers ?? {};
     currentMachine = computers.find(c => c.self)?.handle;
     const current = viewing ?? currentMachine;
@@ -219,7 +291,7 @@ function mount(signal: AbortSignal, sdk: ReturnType<typeof useSdk>, desktop?: De
       return true;
     }).map(computer => {
       const hostId = computer.handle === current ? primaryHostId : computer.hostId ?? linkedHosts.get(computer.handle);
-      const name = hostId && hostNames.get(hostId);
+      const name = aliases.get(computer.handle) || (hostId && hostNames.get(hostId));
       return name ? { ...computer, name } : computer;
     });
     const key = JSON.stringify([viewing, list]);
@@ -235,9 +307,23 @@ function mount(signal: AbortSignal, sdk: ReturnType<typeof useSdk>, desktop?: De
       const button = document.createElement("button");
       button.type = "button";
       button.value = handle;
-      button.disabled = active || offline;
+      button.setAttribute("aria-keyshortcuts", "F2");
+      button.oncontextmenu = event => {
+        event.preventDefault();
+        event.stopPropagation();
+        editLabel(button, computer);
+      };
+      button.onkeydown = event => {
+        if (event.key === "F2" || (event.shiftKey && event.key === "F10")) {
+          event.preventDefault();
+          event.stopPropagation();
+          editLabel(button, computer);
+        }
+      };
+      if (offline) button.dataset.offline = "true";
       if (active) button.ariaCurrent = "true";
       button.title = active ? name + " (current)" : offline ? name + " (offline)" : "Switch to " + name;
+      button.title += " — Right-click to rename";
       const label = document.createElement("span");
       label.textContent = name;
       button.append(label);
@@ -246,8 +332,10 @@ function mount(signal: AbortSignal, sdk: ReturnType<typeof useSdk>, desktop?: De
         hint.textContent = "Offline";
         button.append(hint);
       }
-      button.onclick = () => switchTo(computer);
-      buttons.append(button);
+      if (!active && !offline) button.onclick = () => switchTo(computer);
+      const cell = document.createElement("div");
+      cell.append(button);
+      buttons.append(cell);
       if (focused === handle) button.focus({ preventScroll: true });
     }
     if (buttons.childElementCount === 1 && buttons.querySelector("[aria-current]")) buttons.replaceChildren();
@@ -263,9 +351,10 @@ function mount(signal: AbortSignal, sdk: ReturnType<typeof useSdk>, desktop?: De
   });
   const stopConnection = sdk.subscribe({
     event: "realtime:connection",
-    callback: ({ reconnected }) => { if (reconnected) void refreshNames(); },
+    callback: ({ reconnected }) => { if (reconnected) { void refreshNames(); void refreshLabels(); } },
   });
   void refreshNames();
+  void refreshLabels();
   const unsubscribe = desktop?.onChange(update);
   if (desktop) {
     void desktop.getInfo().then(update).catch(() => {
@@ -277,11 +366,12 @@ function mount(signal: AbortSignal, sdk: ReturnType<typeof useSdk>, desktop?: De
     window.addEventListener("online", refresh, { signal });
     place();
   }
-  return () => {
+  function dispose() {
     stopNames();
     stopConnection();
     unsubscribe?.();
     observer.disconnect();
     section.remove();
-  };
+  }
+  return { refreshLabels, dispose };
 }

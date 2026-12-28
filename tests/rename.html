@@ -13,6 +13,7 @@
     { handle: "old", name: "Laptop", self: false, online: false },
     { handle: "b", name: "Desktop", self: false, online: true },
   ];
+  list.push({ handle: "c", name: "Offline PC", self: false, online: false });
   const info = { computers: { list, viewing: null } };
   let notify, opened, dispose;
   window.roomDesktop = {
@@ -29,10 +30,18 @@
       return () => events.delete(event);
     },
   };
+  let labels = [], receive, fail;
+  const rpc = { async call(method, input) {
+    if (method === "rename") {
+      if (fail) throw Error("write failed");
+      labels = [...labels.filter(row => row.handle !== input.handle), input];
+    }
+    return structuredClone(labels);
+  } };
   window.__roomPluginRuntime = {
-    react: { useEffect(fn) { dispose = fn(); } },
+    react: { useRef: () => ({}), useEffect(fn) { dispose = fn(); } },
     jsxRuntime: {},
-    pluginSdkApp: { definePluginApp: setup => setup, useSdk: () => sdk },
+    pluginSdkApp: { definePluginApp: setup => setup, useSdk: () => sdk, useRpc: () => rpc, useRealtime: (_, callback) => { receive = callback; } },
   };
   function assert(ok, message) {
     if (!ok) throw new Error(message);
@@ -54,7 +63,50 @@
       assert(button?.textContent === name && button.title.includes(name), "Stale name for " + handle);
     }
     assert(!document.querySelector('button[value="old"]'), "Rename exposed a stale offline registration");
-    document.querySelector('button[value="b"]').click();
+    const button = handle => document.querySelector('button[value="' + handle + '"]');
+    const key = (input, key) => input.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+    function edit(handle, value) {
+      button(handle).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+      const input = document.querySelector("input");
+      assert(input && document.activeElement === input, "No focused editor");
+      assert(input.parentElement === button(handle).parentElement && !document.querySelector("form"), "Expected inline editing");
+      assert(input.value === button(handle).querySelector("span").textContent, "Wrong initial name");
+      input.value = value;
+      input.dispatchEvent(new Event("input"));
+      return input;
+    }
+    for (const handle of ["a", "b", "c"]) {
+      const input = edit(handle, "  Office " + handle + "  ");
+      if (handle === "b") input.blur();
+      else key(input, "Enter");
+      await frame();
+      notify(info);
+      assert(button(handle).querySelector("span").textContent === "Office " + handle, "Missing alias for " + handle);
+    }
+    button("a").click();
+    button("c").click();
+    assert(!opened, "Switched to an unavailable computer");
+    const draft = edit("c", "Draft");
+    list[3].online = true;
+    notify(info);
+    assert(document.activeElement === draft && draft.value === "Draft", "Refresh interrupted editing");
+    key(draft, "Escape");
+    assert(!document.querySelector("input") && button("c").textContent === "Office c", "Escape did not cancel");
+    fail = true;
+    key(edit("b", "Lost"), "Enter");
+    await frame();
+    assert(button("b").textContent === "Office b" && document.querySelector("input").value === "Lost", "Failed save lost data");
+    fail = false;
+    const retry = document.querySelector("input");
+    retry.value = "   ";
+    key(retry, "Enter");
+    await frame();
+    assert(button("b").textContent === "Office PC", "Reset did not restore Settings name");
+    labels = [{ handle: "b", name: "From PC" }];
+    receive();
+    await frame();
+    assert(button("b").textContent === "From PC", "Peer edit missing");
+    button("b").click();
     assert(opened === "b", "Wrong destination after rename");
     dispose();
     assert(!events.size && !notify && !document.querySelector("section"), "Leaked subscription or section");

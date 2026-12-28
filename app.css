@@ -18,7 +18,16 @@
   max-height: 144px;
   overflow-y: auto;
 }
-.cr-switch-machines button {
+.cr-switch-machines > div > div {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+.cr-switch-machines button, .cr-switch-machines input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  font-family: inherit;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -38,7 +47,7 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.cr-switch-machines button:enabled {
+.cr-switch-machines button:not([aria-current], [data-offline]) {
   border-color: color-mix(in srgb, var(--primary) 14%, transparent);
 }
 .cr-switch-machines button[aria-current] {
@@ -55,9 +64,9 @@
   border-width: 0 0 1.5px 1.5px;
   transform: translateY(-1px) rotate(-45deg);
 }
-.cr-switch-machines button:disabled { cursor: default; }
-.cr-switch-machines button:disabled:not([aria-current]) { color: var(--muted-foreground); }
-.cr-switch-machines button:enabled:hover {
+.cr-switch-machines button:is([aria-current], [data-offline]) { cursor: default; }
+.cr-switch-machines button[data-offline] { color: var(--muted-foreground); }
+.cr-switch-machines button:not([aria-current], [data-offline]):hover {
   background: color-mix(in srgb, var(--primary) 5%, transparent);
   border-color: var(--surface-selected-border);
 }
@@ -66,10 +75,23 @@
 
 @media (pointer: coarse), (max-width: 767px) {
   .cr-switch-machines > div { display: flex; flex-wrap: wrap; }
-  .cr-switch-machines button {
-    flex: 1 1 auto;
-    min-width: 0;
+  .cr-switch-machines > div > div { flex: 1 1 auto; }
+  .cr-switch-machines button, .cr-switch-machines input {
     min-height: 44px;
     touch-action: manipulation;
   }
+}
+
+/* Keep the button in the grid so editing can't change the column widths. */
+.cr-switch-machines button:has(+ input) { visibility: hidden; }
+.cr-switch-machines input {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  background: var(--background);
+  border-color: var(--primary);
+  outline: 1px solid var(--primary);
+  outline-offset: -2px;
+  text-align: center;
+  cursor: text;
 }
