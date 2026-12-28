@@ -4,7 +4,7 @@
 <nav aria-label="Sidebar navigation"></nav>
 <output>Running</output>
 <script type="module">
-  // Serve the repo root after running room-cli plugin build. No Cloudroom account needed.
+  // npm test runs this page with an isolated browser profile.
   const result = document.querySelector("output");
   const events = new Map();
   const hosts = [{ id: "primary", name: "Laptop" }, { id: "linked", name: "Desktop" }];
@@ -114,5 +114,7 @@
   } catch (error) {
     result.value = "FAIL " + error.message;
     throw error;
+  } finally {
+    if (location.search === "?report") navigator.sendBeacon("/result", result.value);
   }
 </script>

@@ -40,6 +40,12 @@ The receiving computer needs Node.js on its SSH path and the plugin source in `~
 
 The plugin sends computer handles, labels, and edit times over SSH. It retries when the connection drops. Offline edits sync when the computers reconnect. If both edit the same label, the later timestamp wins. Clear the SSH host setting to stop syncing. Labels stay on disk.
 
+## Run the tests
+
+Run `npm ci` in a fresh checkout, then run `npm test`. The command builds the plugin with `room-cli` and runs the sync tests and the sidebar rename test. A failed check returns a nonzero exit code.
+
+The sidebar test uses an installed Chromium browser in a temporary profile. If the runner can’t find your browser, set `CHROME_BIN` to its executable path. You don’t need a Cloudroom account or a separate browser driver.
+
 ## Compatibility and privacy
 
 The plugin uses Cloudroom’s desktop controls and Cloudroom Connect to match computers to saved machine names and to switch on mobile. It stores thread paths in the tab’s session storage, keyed by computer. It has no analytics or external service of its own.

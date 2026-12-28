@@ -12,6 +12,9 @@
     "url": "https://github.com/Sowiedu/room-plugin-switch-machines/issues"
   },
   "type": "module",
+  "scripts": {
+    "test": "room-cli plugin build && node --test"
+  },
   "engines": {
     "room": ">=224.0",
     "roomPluginSdk": ">=0.6.66"
